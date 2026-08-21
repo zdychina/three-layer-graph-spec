@@ -52,18 +52,25 @@
 python scripts/build_pipeline.py --nf UDG --version 20.15.2 \
     --product-doc "UDG_Product_Documentation_CH_20.15.2.hwics" --storage "三层图谱资产"
 
-# B. 已导出过 md 树，跳过阶段0（反复调构建时用这个）
+# B. 归档已解压过，直接给里面的 resources/ 目录（含 navi.xml）
+python scripts/build_pipeline.py --nf UDG --version 20.15.2 \
+    --resources-dir "output/extracted_UDG_Product_Documentation_CH_20.15.2/resources" \
+    --storage "三层图谱资产"
+
+# C. 已导出过 md 树，跳过阶段0（反复调构建时用这个）
 python scripts/build_pipeline.py --nf UDG --version 20.15.2 \
     --exported-dir "_export/UDG_20.15.2" --storage "三层图谱资产"
 
-# C. 只看自动定位到哪三个源目录，不跑构建
+# D. 只看自动定位到哪三个源目录，不跑构建
 python scripts/build_pipeline.py --nf UDG --version 20.15.2 \
     --exported-dir "_export/UDG_20.15.2" --dry-run
 ```
 
+三种文档源互斥，必须给一个：`--product-doc`（归档，或解压后的 **resources 的父目录**）、`--resources-dir`（解压后的 `resources/` 本身）、`--exported-dir`（已导出的 md 树，跳过阶段0）。
+
 | 步骤 | 说明 |
 |---|---|
-| 0 导出 | 调 `product_doc_md_exporter_optimized`（`--exported-dir` 可跳过）；缺省导出到 `./_export/{nf}_{version}/`，可用 `--export-dir` 改 |
+| 0 导出 | 调 `product_doc_md_exporter_optimized`（`--exported-dir` 可跳过）；源可给归档、解压目录或 `--resources-dir` 直指 `resources/`；缺省导出到 `./_export/{nf}_{version}/`，可用 `--export-dir` 改 |
 | 1 定位 | 从 md 树自动找 MML命令 / 特性指南 / License描述 三个源目录；打分优先「名字含 nf」，故能避开会连 License 一起吞掉的父级 `特性指南`。定位不准用 `--mml-dir` / `--feature-dir` / `--license-dir` 覆盖 |
 | 2 命令层 | 调 `command/scripts/build_all.py`（`--intranet-edges` 透传） |
 | 3 特性层 | 调 `feature/scripts/build_all.py` |

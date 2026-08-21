@@ -4,7 +4,7 @@
 阶段0 产品文档导出 → 阶段1 命令层构建 → 阶段1' 特性层构建 → 打包 zip
 
 流程：
-  0. product_doc_md_exporter_optimized  归档/已解压目录 → md 文件树（--exported-dir 可跳过）
+  0. product_doc_md_exporter_optimized  归档/已解压目录/resources 目录 → md 文件树（--exported-dir 可跳过）
   1. 从 md 树里自动定位 MML命令 / 特性指南 / License描述 三个源目录（可用参数覆盖）
   2. command/scripts/build_all.py  → {storage}/{Command,ConfigObject}/{nf}/{version}/
   3. feature/scripts/build_all.py  → {storage}/{Feature,License}/{nf}/{version}/
@@ -15,11 +15,16 @@
   python build_pipeline.py --nf UDG --version 20.15.2 \
       --product-doc "UDG_Product_Documentation_CH_20.15.2.hwics" --storage "三层图谱资产"
 
-  # B. 已导出过 md 树，跳过阶段0
+  # B. 归档已解压过，直接给里面的 resources/ 目录（含 navi.xml）
+  python build_pipeline.py --nf UDG --version 20.15.2 \
+      --resources-dir "output/extracted_UDG_Product_Documentation_CH_20.15.2/resources" \
+      --storage "三层图谱资产"
+
+  # C. 已导出过 md 树，跳过阶段0
   python build_pipeline.py --nf UDG --version 20.15.2 \
       --exported-dir "_export/UDG_20.15.2" --storage "三层图谱资产"
 
-  # C. 先看自动定位到哪三个目录，不真跑构建
+  # D. 先看自动定位到哪三个目录，不真跑构建
   python build_pipeline.py --nf UDG --version 20.15.2 --exported-dir "_export/UDG_20.15.2" --dry-run
 """
 from __future__ import annotations
@@ -76,7 +81,37 @@ def export_product_doc(product_doc: str, export_dir: Path) -> Path:
     if src.is_file():
         exp.main(str(src), str(export_dir))
     else:
+        # 指到了 resources/ 自身（而非它的父目录）：导出器会在 {src}/resources/navi.xml 扑空，先给可操作提示
+        if not (src / "resources" / "navi.xml").is_file() and (src / "navi.xml").is_file():
+            sys.exit(f'--product-doc 指向的是 resources 目录自身：{src}\n'
+                     f'请改用 --resources-dir "{src}"')
         exp.main_from_extracted(str(src), str(export_dir))
+    return export_dir
+
+
+def export_from_resources(resources_dir: str, export_dir: Path) -> Path:
+    """已解压产品文档里的 resources/ 目录（含 navi.xml）→ md 文件树。返回导出根目录。
+
+    导出器认死 {extracted_root}/resources/navi.xml，而 extracted_root 同时是 mapping 里
+    html_rel_path 的基准；故 extracted_root 仍取 resources 的父目录，只把 resources_root /
+    navi_xml_path 指向实际传入的目录——这样目录名不叫 resources 也能用，且映射表的路径基准
+    与 --product-doc 模式保持一致。"""
+    sys.path.insert(0, str(HERE))
+    import product_doc_md_exporter_optimized as exp  # 延迟导入（需 chardet/bs4）
+
+    res = Path(resources_dir).resolve()
+    if not res.is_dir():
+        sys.exit(f"--resources-dir 不存在或不是目录：{res}")
+    navi = res / "navi.xml"
+    if not navi.is_file():
+        sys.exit(f"--resources-dir 下没有 navi.xml：{navi}\n"
+                 f"应指向解压目录里的 resources/，如 output/extracted_{{归档名}}/resources")
+    export_dir.mkdir(parents=True, exist_ok=True)
+    exporter = exp.ProductDocMarkdownExporter(
+        extracted_root=str(res.parent), output_root=str(export_dir))
+    exporter.resources_root = res
+    exporter.navi_xml_path = navi
+    exporter.export_all()
     return export_dir
 
 
@@ -183,7 +218,8 @@ def main() -> int:
     ap.add_argument("--storage", default="三层图谱资产", help="资产根目录（默认 三层图谱资产）")
 
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--product-doc", help="原始归档(.hwics/.hdx) 或已解压产品文档目录")
+    src.add_argument("--product-doc", help="原始归档(.hwics/.hdx) 或已解压产品文档目录（resources 的父目录）")
+    src.add_argument("--resources-dir", help="已解压产品文档里的 resources/ 目录（含 navi.xml）")
     src.add_argument("--exported-dir", help="已导出的 md 文件树根目录（跳过阶段0）")
     ap.add_argument("--export-dir", default=None,
                     help="阶段0 输出目录（默认 ./_export/{nf}_{version}）")
@@ -228,7 +264,10 @@ def main() -> int:
                        else Path.cwd() / "_export" / f"{args.nf}_{args.version}")
         hr(f"阶段0 产品文档导出 → {export_root}")
         t0 = time.time()
-        export_product_doc(args.product_doc, export_root)
+        if args.resources_dir:
+            export_from_resources(args.resources_dir, export_root)
+        else:
+            export_product_doc(args.product_doc, export_root)
         timings["export"] = time.time() - t0
 
     # ---------- 源目录定位 ----------
@@ -276,7 +315,8 @@ def main() -> int:
         "nf": args.nf, "version": args.version,
         "built_at": started.isoformat(timespec="seconds"),
         "source": {
-            "product_doc": args.product_doc, "exported_dir": str(export_root),
+            "product_doc": args.product_doc, "resources_dir": args.resources_dir,
+            "exported_dir": str(export_root),
             "mml_dir": str(mml_dir), "feature_dir": str(feature_dir), "license_dir": str(license_dir),
         },
         "cmd_second_pass": args.cmd_second_pass,
