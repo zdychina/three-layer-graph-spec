@@ -145,19 +145,43 @@ def _pick(cands: list[Path], nf: str, root: Path, label: str) -> Optional[Path]:
     return scored[0]
 
 
-def list_dirs(root: Path, top: int) -> None:
-    """列出导出树里所有含 md 的目录（直属 md 数 / 递归 md 数），供人工挑源目录。
-    自动定位挑错时用这个看清全貌，再用 --mml-dir / --feature-dir / --license-dir 指定。"""
+def list_dirs(root: Path, top: int, pattern: str = "", depth: int = 0) -> None:
+    """列出导出树里含 md 的目录（直属 md 数 / 递归 md 数），供人工挑源目录。
+    自动定位挑错时用这个看清全貌，再用 --mml-dir / --feature-dir / --license-dir 指定。
+
+    pattern：相对路径子串过滤（不分大小写）。depth：只列该层数以内的目录（0=不限）。
+    限深时按路径排序（读起来像目录树），否则按直属 md 数降序（找源目录用）。"""
+    pat = pattern.lower()
     rows = []
+    total = 0
     for d in _iter_dirs(root):
         rec = _count_md(d)
-        if rec:
-            rows.append((sum(1 for _ in d.glob("*.md")), rec, d))
-    rows.sort(key=lambda r: (-r[0], -r[1], str(r[2])))
-    print(f"  含 md 的目录共 {len(rows)} 个，按【直属 md 数】降序：\n")
+        if not rec:
+            continue
+        total += 1
+        rel = d.relative_to(root).as_posix()
+        if pat and pat not in rel.lower():
+            continue
+        if depth and len(Path(rel).parts) > depth:
+            continue
+        rows.append((sum(1 for _ in d.glob("*.md")), rec, rel))
+
+    cond = []
+    if pat:
+        cond.append(f"路径含「{pattern}」")
+    if depth:
+        cond.append(f"深度≤{depth}")
+    scope = f"（{' 且 '.join(cond)}）" if cond else ""
+    if depth:
+        rows.sort(key=lambda r: r[2])
+        order = "按路径"
+    else:
+        rows.sort(key=lambda r: (-r[0], -r[1], r[2]))
+        order = "按【直属 md 数】降序"
+    print(f"  含 md 的目录共 {total} 个，命中 {len(rows)} 个{scope}，{order}：\n")
     print(f"  {'直属':>5} {'递归':>6}  目录（相对导出根）")
-    for direct, rec, d in rows[:top]:
-        print(f"  {direct:>5} {rec:>6}  {d.relative_to(root).as_posix()}")
+    for direct, rec, rel in rows[:top]:
+        print(f"  {direct:>5} {rec:>6}  {rel}")
     if len(rows) > top:
         print(f"\n  …… 另有 {len(rows) - top} 个未列出，用 --list-dirs-top 调大")
 
@@ -252,9 +276,12 @@ def main() -> int:
                     help="zip 输出路径（默认 ./{nf}_{version}_三层图谱资产_{时间戳}.zip）")
     ap.add_argument("--no-zip", action="store_true", help="只构建不打包")
     ap.add_argument("--dry-run", action="store_true", help="只做阶段0与源目录定位，不跑构建、不打包")
-    ap.add_argument("--list-dirs", action="store_true",
-                    help="列出导出树里所有含 md 的目录及 md 数后退出（自动定位挑错时用它人工挑源目录）")
+    ap.add_argument("--list-dirs", nargs="?", const="", default=None, metavar="关键词",
+                    help="列出导出树里含 md 的目录及 md 数后退出（自动定位挑错时用它人工挑源目录）；"
+                         "可带关键词按相对路径子串过滤，如 --list-dirs 命令")
     ap.add_argument("--list-dirs-top", type=int, default=60, help="--list-dirs 列出条数（默认 60）")
+    ap.add_argument("--list-dirs-depth", type=int, default=0, metavar="N",
+                    help="--list-dirs 只列深度≤N 的目录（0=不限）；限深时按路径排序，便于看树的形状")
     args = ap.parse_args()
 
     # 行缓冲：否则输出被重定向到文件时，父进程日志块缓冲、子进程直写，两者顺序会错乱
@@ -290,9 +317,9 @@ def main() -> int:
             export_product_doc(args.product_doc, export_root)
         timings["export"] = time.time() - t0
 
-    if args.list_dirs:
+    if args.list_dirs is not None:
         hr("导出树目录一览")
-        list_dirs(export_root, args.list_dirs_top)
+        list_dirs(export_root, args.list_dirs_top, args.list_dirs, args.list_dirs_depth)
         return 0
 
     # ---------- 源目录定位 ----------
