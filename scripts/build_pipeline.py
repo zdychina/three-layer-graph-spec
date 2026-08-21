@@ -145,6 +145,23 @@ def _pick(cands: list[Path], nf: str, root: Path, label: str) -> Optional[Path]:
     return scored[0]
 
 
+def list_dirs(root: Path, top: int) -> None:
+    """列出导出树里所有含 md 的目录（直属 md 数 / 递归 md 数），供人工挑源目录。
+    自动定位挑错时用这个看清全貌，再用 --mml-dir / --feature-dir / --license-dir 指定。"""
+    rows = []
+    for d in _iter_dirs(root):
+        rec = _count_md(d)
+        if rec:
+            rows.append((sum(1 for _ in d.glob("*.md")), rec, d))
+    rows.sort(key=lambda r: (-r[0], -r[1], str(r[2])))
+    print(f"  含 md 的目录共 {len(rows)} 个，按【直属 md 数】降序：\n")
+    print(f"  {'直属':>5} {'递归':>6}  目录（相对导出根）")
+    for direct, rec, d in rows[:top]:
+        print(f"  {direct:>5} {rec:>6}  {d.relative_to(root).as_posix()}")
+    if len(rows) > top:
+        print(f"\n  …… 另有 {len(rows) - top} 个未列出，用 --list-dirs-top 调大")
+
+
 def find_mml_dir(root: Path, nf: str) -> Optional[Path]:
     cands = [d for d in _iter_dirs(root) if "MML命令" in d.name]
     if not cands:
@@ -235,6 +252,9 @@ def main() -> int:
                     help="zip 输出路径（默认 ./{nf}_{version}_三层图谱资产_{时间戳}.zip）")
     ap.add_argument("--no-zip", action="store_true", help="只构建不打包")
     ap.add_argument("--dry-run", action="store_true", help="只做阶段0与源目录定位，不跑构建、不打包")
+    ap.add_argument("--list-dirs", action="store_true",
+                    help="列出导出树里所有含 md 的目录及 md 数后退出（自动定位挑错时用它人工挑源目录）")
+    ap.add_argument("--list-dirs-top", type=int, default=60, help="--list-dirs 列出条数（默认 60）")
     args = ap.parse_args()
 
     # 行缓冲：否则输出被重定向到文件时，父进程日志块缓冲、子进程直写，两者顺序会错乱
@@ -269,6 +289,11 @@ def main() -> int:
         else:
             export_product_doc(args.product_doc, export_root)
         timings["export"] = time.time() - t0
+
+    if args.list_dirs:
+        hr("导出树目录一览")
+        list_dirs(export_root, args.list_dirs_top)
+        return 0
 
     # ---------- 源目录定位 ----------
     hr("源目录定位")

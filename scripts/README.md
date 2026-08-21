@@ -66,6 +66,15 @@ python scripts/build_pipeline.py --nf UDG --version 20.15.2 \
     --exported-dir "_export/UDG_20.15.2" --dry-run
 ```
 
+自动定位挑错时（不同网元的产品文档目录树差异很大），先用 `--list-dirs` 看清全貌，再用 `--mml-dir` / `--feature-dir` / `--license-dir` 手工指定：
+
+```bash
+python scripts/build_pipeline.py --nf UDM --version 20.11.2 \
+    --exported-dir "_export/UDM_20.11.2" --list-dirs
+```
+
+列出导出树里所有含 md 的目录及其【直属 md 数 / 递归 md 数】。直属数为 0、递归数很大的，是上层分类目录，不是源目录。
+
 三种文档源互斥，必须给一个：`--product-doc`（归档，或解压后的 **resources 的父目录**）、`--resources-dir`（解压后的 `resources/` 本身）、`--exported-dir`（已导出的 md 树，跳过阶段0）。
 
 | 步骤 | 说明 |
