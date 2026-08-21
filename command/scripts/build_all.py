@@ -68,7 +68,8 @@ def main() -> int:
     ap.add_argument("--nf", required=True)
     ap.add_argument("--version", required=True)
     ap.add_argument("--storage", default="三层图谱资产")
-    ap.add_argument("--mml-dir", default=None, help="已导出的 MML 命令 md 目录（与 --product-doc 二选一）")
+    ap.add_argument("--mml-dir", default=None, nargs="+", metavar="目录",
+                    help="已导出的 MML 命令 md 目录，可给多个（与 --product-doc 二选一）")
     ap.add_argument("--product-doc", default=None, help="原始归档(.hwics/.hdx) 或已解压产品文档目录；自动导出到 {storage}/output/")
     ap.add_argument("--intranet-edges", default=None, help="内网命令关联图谱 json（传给命令构建器）")
     args = ap.parse_args()
@@ -78,15 +79,15 @@ def main() -> int:
     storage = Path(args.storage).resolve()
     py = sys.executable
 
-    mml_dir = args.mml_dir
+    mml_dirs = args.mml_dir
     if args.product_doc:
-        mml_dir = export_product_doc(args.product_doc, args.nf)
-        print(f"MML 命令目录（导出到临时目录，不进资产）：{mml_dir}")
+        mml_dirs = [export_product_doc(args.product_doc, args.nf)]
+        print(f"MML 命令目录（导出到临时目录，不进资产）：{mml_dirs[0]}")
 
     # 1. 命令
     cmd = [py, str(HERE / "build_commands.py"),
            "--nf", args.nf, "--version", args.version,
-           "--storage", str(storage), "--mml-dir", mml_dir]
+           "--storage", str(storage), "--mml-dir", *mml_dirs]
     if args.intranet_edges:
         cmd += ["--intranet-edges", args.intranet_edges]
     run(cmd)

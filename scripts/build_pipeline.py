@@ -265,7 +265,8 @@ def main() -> int:
     ap.add_argument("--export-dir", default=None,
                     help="阶段0 输出目录（默认 ./_export/{nf}_{version}）")
 
-    ap.add_argument("--mml-dir", default=None, help="覆盖自动定位的 MML 命令目录")
+    ap.add_argument("--mml-dir", default=None, nargs="+", metavar="目录",
+                    help="覆盖自动定位的 MML 命令目录，可给多个（有的网元命令分散在多棵树）")
     ap.add_argument("--feature-dir", default=None, help="覆盖自动定位的特性指南目录")
     ap.add_argument("--license-dir", default=None, help="覆盖自动定位的 License 描述目录")
     ap.add_argument("--intranet-edges", default=None, help="内网命令关联图谱 json（透传给命令层）")
@@ -324,13 +325,22 @@ def main() -> int:
 
     # ---------- 源目录定位 ----------
     hr("源目录定位")
-    mml_dir = Path(args.mml_dir).resolve() if args.mml_dir else find_mml_dir(export_root, args.nf)
+    if args.mml_dir:
+        mml_dirs: list[Path] = [Path(x).resolve() for x in args.mml_dir]
+    else:
+        found = find_mml_dir(export_root, args.nf)
+        mml_dirs = [found] if found else []
     feature_dir = Path(args.feature_dir).resolve() if args.feature_dir else find_feature_dir(export_root, args.nf)
     license_dir = Path(args.license_dir).resolve() if args.license_dir else find_license_dir(export_root, args.nf)
 
-    missing = [n for n, d in (("--mml-dir", mml_dir), ("--feature-dir", feature_dir),
+    missing = [n for n, d in (("--mml-dir", mml_dirs or None), ("--feature-dir", feature_dir),
                               ("--license-dir", license_dir)) if d is None]
-    for label, d in (("MML命令", mml_dir), ("特性指南", feature_dir), ("License描述", license_dir)):
+    for i, d in enumerate(mml_dirs):
+        label = "MML命令" if i == 0 else ""
+        print(f"  {label:10s} = {d.as_posix()}  [{_count_md(d)} md]")
+    if not mml_dirs:
+        print(f"  {'MML命令':10s} = （未找到）")
+    for label, d in (("特性指南", feature_dir), ("License描述", license_dir)):
         print(f"  {label:10s} = {d.as_posix() if d else '（未找到）'}"
               + (f"  [{_count_md(d)} md]" if d else ""))
     if missing:
@@ -343,7 +353,7 @@ def main() -> int:
     # ---------- 阶段 1 命令层 ----------
     hr("阶段1 命令层构建（Command + ConfigObject）")
     cmd = [py, str(CMD_BUILD_ALL), "--nf", args.nf, "--version", args.version,
-           "--storage", str(storage), "--mml-dir", str(mml_dir)]
+           "--storage", str(storage), "--mml-dir", *[str(d) for d in mml_dirs]]
     if args.intranet_edges:
         cmd += ["--intranet-edges", str(Path(args.intranet_edges).resolve())]
     timings["command"] = run(cmd, "命令层")
@@ -369,7 +379,8 @@ def main() -> int:
         "source": {
             "product_doc": args.product_doc, "resources_dir": args.resources_dir,
             "exported_dir": str(export_root),
-            "mml_dir": str(mml_dir), "feature_dir": str(feature_dir), "license_dir": str(license_dir),
+            "mml_dirs": [str(d) for d in mml_dirs],
+            "feature_dir": str(feature_dir), "license_dir": str(license_dir),
         },
         "cmd_second_pass": args.cmd_second_pass,
         "layer_manifests": counts,

@@ -17,7 +17,7 @@ sop_version: 0.13.0
 | `--nf` | 网元，如 `UDG` |
 | `--version` | 版本，如 `20.15.2` |
 | `--storage` | 资产根（默认 `三层图谱资产`） |
-| `--mml-dir` 或 `--product-doc` | MML 命令 md 目录（已解压）/ 原始产品文档归档（自动导出到 `{storage}/output/`） |
+| `--mml-dir` 或 `--product-doc` | MML 命令 md 目录（已解压，**可给多个**：有的网元命令分散在多棵树，如 UDM 的 `UDM OM Portal命令` + `UDM PGW Web LMT命令`）/ 原始产品文档归档（自动导出到 `{storage}/output/`） |
 | `--intranet-edges` | 内网命令关联图谱 json（可选，命令↔命令边来源） |
 
 ## 输出（`{storage}/` 下）

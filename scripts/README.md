@@ -73,14 +73,30 @@ python scripts/build_pipeline.py --nf UDM --version 20.11.2 \
     --exported-dir "_export/UDM_20.11.2" --list-dirs
 ```
 
-列出导出树里所有含 md 的目录及其【直属 md 数 / 递归 md 数】。直属数为 0、递归数很大的，是上层分类目录，不是源目录。
+列出导出树里所有含 md 的目录及其【直属 md 数 / 递归 md 数】。直属数为 0、递归数很大的，是上层分类目录，不是源目录。可带关键词过滤（`--list-dirs 命令`）、限深看骨架（`--list-dirs-depth 2`）。
+
+### 网元差异：UDM 的三个源目录
+
+UDM 的目录命名与 UDG 不同（顶层是 `业务部署` 而非 `特性部署`，命令目录名里没有「MML命令」字样，且**命令分散在两棵树**），自动定位对 UDM 不成立，须显式指定：
+
+```bash
+python scripts/build_pipeline.py --nf UDM --version 20.11.2 \
+    --exported-dir "_export/UDM_20.11.2" \
+    --mml-dir "_export/UDM_20.11.2/OM参考/CSP OM Portal/UDM OM Portal命令" \
+              "_export/UDM_20.11.2/OM参考/PGW Web LMT/UDM PGW Web LMT命令" \
+    --feature-dir "_export/UDM_20.11.2/业务部署/特性部署" \
+    --license-dir "_export/UDM_20.11.2/业务部署/License控制" \
+    --storage "三层图谱资产"
+```
+
+多棵命令树混建时：`category_path` 前置树名（单目录时不变，保持与旧资产一致）；同名命令会撞逻辑ID，按 `--mml-dir` 给定顺序保留先出现的那份，被丢弃的记进 `_build_manifest.json` 的 `duplicate_names` 并在日志告警。
 
 三种文档源互斥，必须给一个：`--product-doc`（归档，或解压后的 **resources 的父目录**）、`--resources-dir`（解压后的 `resources/` 本身）、`--exported-dir`（已导出的 md 树，跳过阶段0）。
 
 | 步骤 | 说明 |
 |---|---|
 | 0 导出 | 调 `product_doc_md_exporter_optimized`（`--exported-dir` 可跳过）；源可给归档、解压目录或 `--resources-dir` 直指 `resources/`；缺省导出到 `./_export/{nf}_{version}/`，可用 `--export-dir` 改 |
-| 1 定位 | 从 md 树自动找 MML命令 / 特性指南 / License描述 三个源目录；打分优先「名字含 nf」，故能避开会连 License 一起吞掉的父级 `特性指南`。定位不准用 `--mml-dir` / `--feature-dir` / `--license-dir` 覆盖 |
+| 1 定位 | 从 md 树自动找 MML命令 / 特性指南 / License描述 三个源目录；打分优先「名字含 nf」，故能避开会连 License 一起吞掉的父级 `特性指南`。定位不准用 `--mml-dir` / `--feature-dir` / `--license-dir` 覆盖，其中 **`--mml-dir` 可给多个目录** |
 | 2 命令层 | 调 `command/scripts/build_all.py`（`--intranet-edges` 透传） |
 | 3 特性层 | 调 `feature/scripts/build_all.py` |
 | 4 打包 | `Command/ConfigObject/Feature/License` 四个目录 → 一个 zip，内含 `_pipeline_manifest.json`（源目录、各层计数、耗时）。`--zip` 指定路径，`--no-zip` 只构建 |

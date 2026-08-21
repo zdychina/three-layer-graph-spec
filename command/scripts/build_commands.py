@@ -250,7 +250,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="命令层构建器")
     ap.add_argument("--nf", required=True)
     ap.add_argument("--version", required=True)
-    ap.add_argument("--mml-dir", required=True)
+    ap.add_argument("--mml-dir", required=True, nargs="+", metavar="目录",
+                    help="MML 命令 md 目录，可给多个（有的网元命令分散在多棵树，如 UDM 的 "
+                         "OM Portal命令 与 PGW Web LMT命令）")
     ap.add_argument("--storage", default="三层图谱资产")
     ap.add_argument("--intranet-edges", default=None)
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -259,34 +261,48 @@ def main() -> int:
     VERBOSE = args.verbose
 
     storage = Path(args.storage).resolve()
-    mml_dir = Path(args.mml_dir).resolve()
+    roots = [Path(x).resolve() for x in args.mml_dir]
+    for r in roots:
+        if not r.is_dir():
+            sys.exit(f"--mml-dir 不存在或不是目录：{r}")
+    multi = len(roots) > 1
     ctx: dict = {"intranet": None}
     if args.intranet_edges:
         ctx["intranet"] = json.loads(Path(args.intranet_edges).read_text(encoding="utf-8"))
 
     out_dir = storage / "Command" / args.nf / args.version
     out_dir.mkdir(parents=True, exist_ok=True)
-    files = sorted(mml_dir.rglob("*.md"))
+    # 多根：记住每个 md 属于哪棵树，第 2 趟算 category_path 要相对各自的根
+    files: list[tuple[Path, Path]] = [(f, r) for r in roots for f in sorted(r.rglob("*.md"))]
 
     # 第 1 趟：收命令名集 + 存在的配置对象集（被配置/查询类命令产生）+ 过滤非命令 md
     name_set: set[str] = set()
     cfg_objects: set[str] = set()
-    valid: list[tuple[Path, str]] = []
+    valid: list[tuple[Path, Path, str]] = []
     skipped_noncmd = 0
-    for f in files:
+    # 逻辑ID 只由命令名决定，多棵树里同名命令会撞 ID（同一文件名后写覆盖先写）。
+    # 按 --mml-dir 给定的根顺序取第一个，被丢弃的记进 manifest，不静默覆盖。
+    first_of: dict[str, Path] = {}
+    dup_names: list[dict] = []
+    for f, root in files:
         try:
             md = f.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             md = f.read_text(encoding="utf-8", errors="replace")
         _, name = parse_title(md)
-        if name:
-            name_set.add(name)
-            valid.append((f, md))
-            parts = name.split()
-            if _common.is_config_verb(parts[0]) and len(parts) > 1:
-                cfg_objects.add(parts[1])
-        else:
+        if not name:
             skipped_noncmd += 1
+            continue
+        if name in first_of:
+            dup_names.append({"name": name, "kept": first_of[name].as_posix(),
+                              "dropped": f.as_posix()})
+            continue
+        first_of[name] = f
+        name_set.add(name)
+        valid.append((f, root, md))
+        parts = name.split()
+        if _common.is_config_verb(parts[0]) and len(parts) > 1:
+            cfg_objects.add(parts[1])
     ctx["command_names"] = name_set
     ctx["cfg_objects"] = cfg_objects
     ctx["assets_dir"] = out_dir / "assets"
@@ -300,10 +316,11 @@ def main() -> int:
 
     # 第 2 趟：构建（边校验用 name_set）
     built = []
-    for f, md in valid:
+    for f, root, md in valid:
         try:
-            rel = f.relative_to(mml_dir)
-            cat = list(rel.parts[:-1])
+            cat = list(f.relative_to(root).parts[:-1])
+            if multi:  # 多棵树混建：目录链前置树名，否则看不出命令出自哪一族
+                cat = [root.name] + cat
         except ValueError:
             cat = []
         result = build_one(md, args.nf, args.version, cat, ctx, f)
@@ -318,7 +335,9 @@ def main() -> int:
         "sop_version": SOP_VERSION, "object_type": "MMLCommand",
         "nf": args.nf, "version": args.version,
         "built_at": datetime.now().isoformat(timespec="seconds"),
+        "mml_dirs": [str(r) for r in roots],
         "command_count": len(built), "skipped_non_command": skipped_noncmd,
+        "duplicate_name_count": len(dup_names), "duplicate_names": dup_names,
         "commands": built,
         "images_copied": ctx["images_copied"],
         "doc_refs_resolved": ctx["refs_resolved"],
@@ -328,8 +347,14 @@ def main() -> int:
     }
     (out_dir / "_build_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"构建完成：{len(built)} 命令（跳过非命令 {skipped_noncmd}）→ {out_dir}")
+    print(f"构建完成：{len(built)} 命令（源目录 {len(roots)} 个，跳过非命令 {skipped_noncmd}）→ {out_dir}")
     print(f"  图片拷贝 {ctx['images_copied']} 张；文档引用解析 {ctx['refs_resolved']} / 剥死链 {ctx['refs_stripped']}")
+    if dup_names:
+        print(f"  ⚠ 同名命令 {len(dup_names)} 个，已取先出现的那份（清单见 manifest.duplicate_names）：")
+        for d in dup_names[:5]:
+            print(f"      {d['name']}  丢弃 {d['dropped']}")
+        if len(dup_names) > 5:
+            print(f"      …… 另 {len(dup_names) - 5} 个")
     return 0
 
 
